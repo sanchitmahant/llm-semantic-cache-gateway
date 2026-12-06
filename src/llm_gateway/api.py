@@ -25,10 +25,11 @@ router = GatewayRouter()
 
 class CompletionRequest(BaseModel):
     prompt: str = Field(..., min_length=3, max_length=2000)
-    system_prompt: str = Field(default="Answer concisely using verifiable technical details only.", max_length=600)
+    system_prompt: str = Field(default="Answer concisely in plain prose with verifiable technical details only.", max_length=600)
     similarity_threshold: float = Field(default=0.86, ge=0.5, le=0.99)
     bypass_cache: bool = False
     simulate_primary_down: bool = False
+    prefer_local_ollama: bool = False
 
 
 class ResearchRequest(BaseModel):
@@ -49,6 +50,7 @@ def health() -> dict:
         "providers_configured": {
             "groq": bool(router.groq_api_key),
             "gemini": bool(router.gemini_api_key),
+            "ollama_endpoint": router.ollama_base_url,
         },
         "circuits": router.circuit_snapshot(),
         "cache": router.cache.stats().model_dump(),
@@ -63,6 +65,7 @@ def complete(req: CompletionRequest) -> dict:
         similarity_threshold=req.similarity_threshold,
         bypass_cache=req.bypass_cache,
         simulate_primary_down=req.simulate_primary_down,
+        prefer_local_ollama=req.prefer_local_ollama,
     )
     return {"cache_stats": router.cache.stats().model_dump(), **res.model_dump()}
 

@@ -169,9 +169,12 @@ class GatewayRouter:
         self.transport = transport
         self.groq_api_key = (groq_api_key if groq_api_key is not None else os.getenv("GROQ_API_KEY", "")).strip()
         self.gemini_api_key = (gemini_api_key if gemini_api_key is not None else os.getenv("GEMINI_API_KEY", "")).strip()
+        self.ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip().rstrip("/")
+        self.ollama_model = os.getenv("OLLAMA_MODEL", "llama3.2").strip()
         self.breakers = {
             "groq": CircuitBreaker(failure_threshold=failure_threshold, recovery_timeout_s=recovery_timeout_s),
             "gemini": CircuitBreaker(failure_threshold=failure_threshold, recovery_timeout_s=recovery_timeout_s),
+            "ollama": CircuitBreaker(failure_threshold=failure_threshold, recovery_timeout_s=recovery_timeout_s),
         }
 
     def circuit_snapshot(self, now: float | None = None) -> dict[str, Any]:
@@ -238,6 +241,36 @@ class GatewayRouter:
             }
             return text, usage, status
 
+    def _call_ollama(self, system_prompt: str, user_prompt: str, model: str | None = None) -> tuple[str, dict[str, Any], int]:
+        if not self.ollama_base_url:
+            raise RuntimeError("OLLAMA_BASE_URL_NOT_CONFIGURED")
+        target_model = model or self.ollama_model or "llama3.2"
+        with httpx.Client(timeout=4.0, transport=self.transport) as client:
+            resp = client.post(
+                f"{self.ollama_base_url}/api/chat",
+                json={
+                    "model": target_model,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    "stream": False,
+                },
+            )
+            status = resp.status_code
+            if status != 200:
+                raise RuntimeError(f"HTTP_{status}")
+            data = resp.json()
+            text = str((data.get("message") or {}).get("content") or "").strip()
+            if not text:
+                raise RuntimeError("EMPTY_COMPLETION")
+            usage = {
+                "prompt_tokens": int(data.get("prompt_eval_count", 0)),
+                "completion_tokens": int(data.get("eval_count", 0)),
+                "total_tokens": int(data.get("prompt_eval_count", 0)) + int(data.get("eval_count", 0)),
+            }
+            return text, usage, status
+
     def complete(
         self,
         prompt: str,
@@ -245,10 +278,11 @@ class GatewayRouter:
         similarity_threshold: float = 0.86,
         bypass_cache: bool = False,
         simulate_primary_down: bool = False,
+        prefer_local_ollama: bool = False,
         now_monotonic: float | None = None,
         now_wall: float | None = None,
     ) -> GatewayResponse:
-        """Run PII firewall -> Semantic Cache -> Groq primary -> Gemini failover."""
+        """Run PII firewall -> Semantic Cache -> Groq primary / Gemini / optional Ollama failover."""
         t0 = time.perf_counter()
         sanitized, redacted = redact_pii(prompt)
 
@@ -273,6 +307,8 @@ class GatewayRouter:
             ("groq", "openai/gpt-oss-20b", self._call_groq, "LIVE_PRIMARY_200"),
             ("gemini", "gemini-flash-lite-latest", self._call_gemini, "LIVE_FAILOVER_200"),
         ]
+        if prefer_local_ollama:
+            chain.insert(0, ("ollama", self.ollama_model or "llama3.2", self._call_ollama, "LIVE_PRIMARY_200"))
 
         for idx, (pname, mname, fn, ok_status) in enumerate(chain):
             breaker = self.breakers[pname]

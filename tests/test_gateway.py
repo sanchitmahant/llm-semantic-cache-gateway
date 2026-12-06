@@ -155,10 +155,28 @@ def test_fastapi_routes_roundtrip(tmp_path: Path, monkeypatch) -> None:
     client = TestClient(api_mod.app)
 
     assert client.get("/").status_code == 200
-    assert client.get("/health").json()["providers_configured"] == {"groq": True, "gemini": True}
+    health_prov = client.get("/health").json()["providers_configured"]
+    assert health_prov["groq"] is True and health_prov["gemini"] is True
 
     c1 = client.post("/v1/complete", json={"prompt": "Summarize circuit breaker states."}).json()
     assert c1["status"] == "LIVE_PRIMARY_200"
     c2 = client.post("/v1/complete", json={"prompt": "Summarize circuit breaker states."}).json()
     assert c2["status"] == "SEMANTIC_CACHE_HIT"
     assert client.post("/v1/cache/reset").json()["stats"]["entries"] == 0
+
+
+def test_local_ollama_routing_and_clean_cloud_fallback(tmp_path: Path) -> None:
+    def ollama_handler(request: httpx.Request) -> httpx.Response:
+        if "localhost:11434" in str(request.url):
+            return httpx.Response(
+                200,
+                json={"message": {"content": "Local Ollama answer"}, "prompt_eval_count": 12, "eval_count": 8},
+            )
+        return httpx.Response(500)
+
+    cache = SemanticCacheStore(tmp_path / "ollama.db")
+    router = GatewayRouter(cache=cache, transport=httpx.MockTransport(ollama_handler), groq_api_key="", gemini_api_key="")
+    res = router.complete("Explain local Ollama inference", prefer_local_ollama=True)
+    assert res.ok is True
+    assert res.provider_used == "ollama"
+    assert res.response_text == "Local Ollama answer"
