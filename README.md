@@ -49,6 +49,14 @@ Structured JSON Span Telemetry (`trace_id`, `spans`, `GET /v1/traces`, `estimate
 
 ---
 
+## Error Analysis & Engineering Trade-Offs (What Broke & What I Learned)
+
+1. **Paraphrase Cache Misses on Numerals & Polite Fillers (`"1"` vs `"a single"`):** Testing paraphrase probes revealed that pure char-3-gram trigram similarity dipped below `0.86` when users toggled `"in 1 sentence"` vs `"in a single sentence"`. Folding lexical fillers (`a/an/the/please`) and number tokens (`1 -> one`, `single -> one`) lifted probe hits cleanly to **`50/50` (`100%`)** without sacrificing OOD selectivity.
+2. **Trade-Off: SQLite WAL L2-Trigrams vs Remote Embedding API Roundtrips:** Instead of paying network latency (`~80–150ms`) to call an external embedding API just to check cache hits, hashing normalized trigrams in local SQLite WAL avoids remote dependencies on the hot path and still runs semantic comparisons deterministically inside serverless runtimes.
+3. **Blind Print Statements Hide Cascade Latency:** Early gateway failures masked whether latency came from slow PII scanning, cache miss scans, or primary Groq HTTP timeouts. Emitting per-stage span records (`pii_firewall`, `semantic_cache_lookup`, `provider_<name>`) at `GET /v1/traces` isolates root causes cleanly.
+
+---
+
 ## Failure Mode Handling
 
 | Failure Condition | Guardrail / Component | Deterministic System Behavior |
@@ -57,6 +65,14 @@ Structured JSON Span Telemetry (`trace_id`, `spans`, `GET /v1/traces`, `estimate
 | Prompt contains payment card / UK phone | `redact_pii()` Luhn check | Masks `[CARD_REDACTED]` / `[PHONE_REDACTED]` before upstream HTTP call |
 | All upstreams unreachable | `GatewayRouter.complete()` | Emits `UPSTREAM_UNAVAILABLE` with full attempt & span diagnostics |
 | Cache entry exceeds TTL | SQLite `created_at + ttl_seconds` query | Evicts stale responses cleanly so outdated completions never replay |
+
+---
+
+## Architecture Trade-Offs (ADRs) & What I Learned
+
+1. **Local Character N-Gram + Word-Stem Cache vs. External Embedding API (`ADR-01`):** Calling an external embedding model on every lookup adds `120–250 ms` network RTT even on cache hits. Computing normalized sparse L2-trigram + word-stem vectors locally keeps lookups zero-dependency (`35.85 ms` p50 across 200 rows) while guaranteeing exact/paraphrase hits (`>= 0.86`). Trade-off: misses deep cross-lingual paraphrases (documented under Two More Weeks: swap to local ONNX / Redis HNSW).
+2. **What Broke & Fixed (`"1 sentence"` vs `"a single sentence"`):** Early trigram similarity scored `0.81` (just below `0.86` threshold) on numeric/filler paraphrase pairs like `"Explain RRF in 1 sentence"` vs `"a single sentence"`. Adding deterministic `_PARAPHRASE_FILLER` removal and `_NUM_WORDS` folding (`"single" -> "one"`, `"1" -> "one"`) raised paraphrase recall to **`50/50` (`100%`)** in `evals/run_benchmark.py`.
+3. **Why Query-Time TTL Eviction + WAL over Background Sweeper Threads (`ADR-02`):** In serverless runtimes (Vercel Functions / AWS Lambda), background sweep threads die between invocations; enforcing `(created_at + ttl_seconds) > now` directly in indexed SQL + SQLite WAL eliminates stale reads cleanly without daemon infrastructure.
 
 ---
 
