@@ -1,5 +1,10 @@
 # LLM Semantic Cache & Circuit-Breaker Gateway
 
+<p align="center"><a href="https://sanchitkaushal.com/apps/llm-gateway-studio/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-Interactive_Studio-10b981?style=for-the-badge" alt="Live Demo"/></a></p>
+
+<p align="center"><img src="./assets/demo.gif" alt="llm-semantic-cache-gateway interactive walkthrough" width="100%"/></p>
+
+
 Production FastAPI + FastMCP gateway providing **L2-normalized char-trigram SQLite WAL semantic caching**, **PII firewall redaction**, **multi-provider circuit-breaker failover (`CLOSED` &rarr; `OPEN` &rarr; `HALF_OPEN`)** across Groq and Gemini, and live unauthenticated **OpenAlex** academic grounding.
 
 ## Architecture
