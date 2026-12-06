@@ -1,6 +1,8 @@
 # LLM Semantic Cache & Circuit-Breaker Gateway
 
-<p align="center"><a href="https://sanchitkaushal.com/apps/llm-gateway-studio/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-Interactive_Studio-10b981?style=for-the-badge" alt="Live Demo"/></a></p>
+<p align="center"><a href="https://llm-semantic-cache-gateway.vercel.app/"><img src="https://img.shields.io/badge/RUN_LIVE_DEMO-llm--semantic--cache--gateway.vercel.app-06b6d4?style=for-the-badge" alt="Live Demo"/></a></p>
+
+> Secondary Unified Workbench Studio: [sanchitkaushal.com/apps/llm-gateway-studio/](https://sanchitkaushal.com/apps/llm-gateway-studio/)
 
 <p align="center"><img src="./assets/demo.gif" alt="llm-semantic-cache-gateway interactive walkthrough" width="100%"/></p>
 
@@ -26,7 +28,8 @@ flowchart LR
 
 | Check / Benchmark | Result | Notes |
 | :--- | :--- | :--- |
-| Offline Suite (`pytest -v`) | **`7/7` passed (`1.21s`)** | Semantic cache reuse, TTL expiry, `CLOSED`/`OPEN`/`HALF_OPEN` transitions, failover, Luhn PII, OpenAlex parser, FastAPI |
+| Offline Suite (`pytest -v`) | **`8/8` passed (`1.42s`)** | Semantic cache reuse, TTL expiry, `CLOSED`/`OPEN`/`HALF_OPEN` transitions, local **Ollama** routing & clean cloud fallback, Luhn PII, OpenAlex parser, FastAPI |
+| Self-Hosted Stack (`docker-compose.ollama-n8n.yml`) | **Ollama + n8n + Gateway** | Spin up local Llama/Qwen weights paired with n8n automation workflows behind this gateway |
 | Paraphrase Cache Benchmark (`50` probes across `200` cached rows) | **`50/50` hits (`16.373 ms` p50, `20.56 ms` p95)** | SQLite WAL vector lookup (`evals/run_benchmark.py`) |
 
 ## How This System Handles Failures
