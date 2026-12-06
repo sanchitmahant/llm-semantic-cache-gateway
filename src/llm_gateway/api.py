@@ -81,6 +81,12 @@ def cache_stats() -> dict:
     return {"ok": True, "stats": router.cache.stats().model_dump(), "circuits": router.circuit_snapshot()}
 
 
+@app.get("/v1/traces")
+def traces() -> dict:
+    items = list(router.recent_traces)
+    return {"ok": True, "count": len(items), "traces": items}
+
+
 @app.post("/v1/cache/reset")
 def cache_reset() -> dict:
     router.cache.reset()

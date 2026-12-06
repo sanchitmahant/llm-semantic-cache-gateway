@@ -180,3 +180,29 @@ def test_local_ollama_routing_and_clean_cloud_fallback(tmp_path: Path) -> None:
     assert res.ok is True
     assert res.provider_used == "ollama"
     assert res.response_text == "Local Ollama answer"
+
+
+def test_structured_trace_spans_and_traces_endpoint(tmp_path: Path, monkeypatch) -> None:
+    test_router = GatewayRouter(
+        cache=SemanticCacheStore(tmp_path / "trace_api.db"),
+        transport=_mock_transport(),
+        groq_api_key="dummy-groq-key",
+        gemini_api_key="dummy-gem-key",
+    )
+    monkeypatch.setattr(api_mod, "router", test_router)
+    client = TestClient(api_mod.app)
+
+    c1 = client.post("/v1/complete", json={"prompt": "Explain semantic cache trace spans for production observability"}).json()
+    assert c1["trace_id"].startswith("gw_")
+    assert any(s["span"] == "provider_groq" for s in c1["spans"])
+
+    c2 = client.post("/v1/complete", json={"prompt": "Explain semantic cache trace spans for production observability"}).json()
+    assert c2["status"] == "SEMANTIC_CACHE_HIT"
+    assert c2["estimated_cost_saved_usd"] > 0
+
+    trace_resp = client.get("/v1/traces")
+    assert trace_resp.status_code == 200
+    body = trace_resp.json()
+    assert body["ok"] is True
+    assert body["count"] >= 2
+    assert body["traces"][0]["trace_id"] == c2["trace_id"]

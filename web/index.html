@@ -184,10 +184,15 @@
       `).join('');
     });
 
-    document.getElementById('telRun').addEventListener('click', async () => {
-      const d = await fetch('/v1/cache/stats').then(r => r.json());
-      document.getElementById('telOut').textContent = JSON.stringify(d, null, 2);
-    });
+    async function refreshTelemetry() {
+      const [stats, traces] = await Promise.all([
+        fetch('/v1/cache/stats').then(r => r.json()),
+        fetch('/v1/traces').then(r => r.json())
+      ]);
+      document.getElementById('telOut').textContent = JSON.stringify({ stats: stats.stats, circuits: stats.circuits, recent_traces: (traces.traces || []).slice(0, 5) }, null, 2);
+    }
+    document.getElementById('telRun').addEventListener('click', refreshTelemetry);
+    refreshTelemetry().catch(() => {});
   </script>
 </body>
 </html>

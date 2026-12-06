@@ -1,15 +1,21 @@
 """Multi-provider circuit breaker, PII redaction firewall, OpenAlex grounding, and router."""
 from __future__ import annotations
 
+import json
+import logging
 import os
 import re
 import time
+import uuid
+from collections import deque
 from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
 
 from .cache import SemanticCacheStore
+
+logger = logging.getLogger("llm_gateway")
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
@@ -69,13 +75,16 @@ class GatewayResponse(BaseModel):
         "LIVE_FAILOVER_200",
         "UPSTREAM_UNAVAILABLE",
     ]
+    trace_id: str = ""
     provider_used: str | None = None
     model_used: str | None = None
     similarity_score: float = 0.0
+    estimated_cost_saved_usd: float = 0.0
     pii_redacted: list[str] = Field(default_factory=list)
     response_text: str | None = None
     usage: dict[str, Any] = Field(default_factory=dict)
     attempts: list[ProviderAttempt] = Field(default_factory=list)
+    spans: list[dict[str, Any]] = Field(default_factory=list)
     latency_ms: float = 0.0
 
 
@@ -176,6 +185,24 @@ class GatewayRouter:
             "gemini": CircuitBreaker(failure_threshold=failure_threshold, recovery_timeout_s=recovery_timeout_s),
             "ollama": CircuitBreaker(failure_threshold=failure_threshold, recovery_timeout_s=recovery_timeout_s),
         }
+        self.recent_traces: deque[dict[str, Any]] = deque(maxlen=25)
+
+    def _record_trace(self, res: GatewayResponse) -> GatewayResponse:
+        entry = {
+            "trace_id": res.trace_id,
+            "ok": res.ok,
+            "status": res.status,
+            "provider_used": res.provider_used,
+            "model_used": res.model_used,
+            "latency_ms": res.latency_ms,
+            "similarity_score": res.similarity_score,
+            "estimated_cost_saved_usd": res.estimated_cost_saved_usd,
+            "pii_redacted": res.pii_redacted,
+            "spans": res.spans,
+        }
+        self.recent_traces.appendleft(entry)
+        logger.info(json.dumps(entry))
+        return res
 
     def circuit_snapshot(self, now: float | None = None) -> dict[str, Any]:
         return {
@@ -284,22 +311,36 @@ class GatewayRouter:
     ) -> GatewayResponse:
         """Run PII firewall -> Semantic Cache -> Groq primary / Gemini / optional Ollama failover."""
         t0 = time.perf_counter()
+        trace_id = f"gw_{uuid.uuid4().hex[:12]}"
+        spans: list[dict[str, Any]] = []
+
+        t_pii = time.perf_counter()
         sanitized, redacted = redact_pii(prompt)
+        spans.append({"span": "pii_firewall", "redacted": redacted, "ms": round((time.perf_counter() - t_pii) * 1000, 3)})
 
         if not bypass_cache:
+            t_cache = time.perf_counter()
             cached = self.cache.lookup(sanitized, threshold=similarity_threshold, now=now_wall)
+            spans.append({"span": "semantic_cache_lookup", "hit": cached.hit, "similarity": cached.similarity, "ms": round((time.perf_counter() - t_cache) * 1000, 3)})
             if cached.hit:
-                return GatewayResponse(
-                    ok=True,
-                    status="SEMANTIC_CACHE_HIT",
-                    provider_used=cached.provider_used,
-                    model_used=cached.model_used,
-                    similarity_score=cached.similarity,
-                    pii_redacted=redacted,
-                    response_text=cached.response_text,
-                    usage=cached.usage,
-                    attempts=[],
-                    latency_ms=round((time.perf_counter() - t0) * 1000, 3),
+                total_toks = int(cached.usage.get("total_tokens", 120))
+                saved_usd = round(total_toks * 0.00000015, 7)
+                return self._record_trace(
+                    GatewayResponse(
+                        ok=True,
+                        status="SEMANTIC_CACHE_HIT",
+                        trace_id=trace_id,
+                        provider_used=cached.provider_used,
+                        model_used=cached.model_used,
+                        similarity_score=cached.similarity,
+                        estimated_cost_saved_usd=saved_usd,
+                        pii_redacted=redacted,
+                        response_text=cached.response_text,
+                        usage=cached.usage,
+                        attempts=[],
+                        spans=spans,
+                        latency_ms=round((time.perf_counter() - t0) * 1000, 3),
+                    )
                 )
 
         attempts: list[ProviderAttempt] = []
@@ -326,6 +367,7 @@ class GatewayRouter:
                 breaker.record_success()
                 p_ms = round((time.perf_counter() - pt0) * 1000, 3)
                 attempts.append(ProviderAttempt(provider=pname, model=mname, outcome="OK", http_status=code, latency_ms=p_ms))
+                spans.append({"span": f"provider_{pname}", "model": mname, "status": code, "ms": p_ms})
                 total_toks = int(usage.get("total_tokens", 120))
                 est_cost = round(total_toks * 0.00000015, 7)
                 self.cache.store(
@@ -337,27 +379,36 @@ class GatewayRouter:
                     cost_usd=est_cost,
                     now=now_wall,
                 )
-                return GatewayResponse(
-                    ok=True,
-                    status=ok_status,  # type: ignore[arg-type]
-                    provider_used=pname,
-                    model_used=mname,
-                    similarity_score=0.0,
-                    pii_redacted=redacted,
-                    response_text=text,
-                    usage=usage,
-                    attempts=attempts,
-                    latency_ms=round((time.perf_counter() - t0) * 1000, 3),
+                return self._record_trace(
+                    GatewayResponse(
+                        ok=True,
+                        status=ok_status,  # type: ignore[arg-type]
+                        trace_id=trace_id,
+                        provider_used=pname,
+                        model_used=mname,
+                        similarity_score=0.0,
+                        pii_redacted=redacted,
+                        response_text=text,
+                        usage=usage,
+                        attempts=attempts,
+                        spans=spans,
+                        latency_ms=round((time.perf_counter() - t0) * 1000, 3),
+                    )
                 )
             except Exception as exc:
                 breaker.record_failure(now_monotonic)
                 p_ms = round((time.perf_counter() - pt0) * 1000, 3)
                 attempts.append(ProviderAttempt(provider=pname, model=mname, outcome="FAILED", latency_ms=p_ms, error=str(exc)))
+                spans.append({"span": f"provider_{pname}", "model": mname, "error": str(exc), "ms": p_ms})
 
-        return GatewayResponse(
-            ok=False,
-            status="UPSTREAM_UNAVAILABLE",
-            pii_redacted=redacted,
-            attempts=attempts,
-            latency_ms=round((time.perf_counter() - t0) * 1000, 3),
+        return self._record_trace(
+            GatewayResponse(
+                ok=False,
+                status="UPSTREAM_UNAVAILABLE",
+                trace_id=trace_id,
+                pii_redacted=redacted,
+                attempts=attempts,
+                spans=spans,
+                latency_ms=round((time.perf_counter() - t0) * 1000, 3),
+            )
         )
