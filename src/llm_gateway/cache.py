@@ -21,12 +21,20 @@ def normalize_prompt(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().lower())
 
 
+_PARAPHRASE_FILLER = frozenset({"a", "an", "the", "please", "me", "us"})
+_NUM_WORDS = {"1": "one", "single": "one", "2": "two", "couple": "two", "3": "three", "4": "four", "5": "five"}
+
+
 def embed_trigrams(text: str, n: int = 3) -> dict[str, float]:
     """Compute an L2-normalized character-n-gram + word-stem sparse vector."""
-    clean = " " + re.sub(r"[^a-z0-9]+", " ", normalize_prompt(text)) + " "
+    raw_words = re.sub(r"[^a-z0-9]+", " ", normalize_prompt(text)).split()
+    folded_words = [_NUM_WORDS.get(w, w) for w in raw_words if w not in _PARAPHRASE_FILLER]
+    if not folded_words:
+        folded_words = raw_words
+    clean = " " + " ".join(folded_words) + " "
     counts: Counter[str] = Counter()
-    for word in clean.strip().split():
-        counts[f"w:{word}"] += 1.5
+    for word in folded_words:
+        counts[f"w:{word}"] += 1.6
     for i in range(max(0, len(clean) - n + 1)):
         counts[clean[i : i + n]] += 1.0
     if not counts:

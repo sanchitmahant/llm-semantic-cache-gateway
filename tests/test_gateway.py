@@ -76,6 +76,14 @@ def test_semantic_cache_hit_and_paraphrase_reuse(tmp_path: Path) -> None:
     assert second.similarity_score >= 0.86
     assert cache.stats().hits == 1
 
+    router.complete("Explain Reciprocal Rank Fusion in 1 sentence.")
+    paraphrase = router.complete("Explain Reciprocal Rank Fusion in a single sentence")
+    assert paraphrase.status == "SEMANTIC_CACHE_HIT"
+    assert paraphrase.similarity_score >= 0.86
+
+    unrelated = router.complete("What is Cross-Encoder Reranking?")
+    assert unrelated.status == "LIVE_PRIMARY_200"
+
 
 def test_ttl_expiry_causes_cache_miss(tmp_path: Path) -> None:
     cache = SemanticCacheStore(tmp_path / "cache_ttl.db", default_ttl_s=10.0)
