@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="ink">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Semantic Cache &amp; Circuit-Breaker Gateway</title>
+  <style>
+    :root { --bg:#08090a; --panel:#111315; --border:rgba(255,255,255,0.12); --text:#f4f4f5; --muted:#a1a1aa; --ok:#34d399; --err:#f87171; --warn:#fbbf24; --mono:ui-monospace,SFMono-Regular,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; padding:28px 18px 60px; }
+    .wrap { max-width:1040px; margin:0 auto; }
+    h1 { font-size:clamp(1.6rem,3vw,2.2rem); margin:6px 0 10px; letter-spacing:-0.02em; }
+    p.sub { color:var(--muted); max-width:70ch; margin:0 0 22px; }
+    .tabs { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+    .tab { background:var(--panel); border:1px solid var(--border); color:var(--muted); padding:9px 14px; border-radius:8px; cursor:pointer; font-family:var(--mono); font-size:0.8rem; }
+    .tab.active { background:#f4f4f5; color:#09090b; font-weight:600; border-color:#f4f4f5; }
+    .panel { display:none; background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:20px; }
+    .panel.active { display:grid; grid-template-columns:1fr 1.15fr; gap:20px; }
+    @media (max-width:860px) { .panel.active { grid-template-columns:1fr; } }
+    label { display:block; font-family:var(--mono); font-size:0.75rem; color:var(--muted); margin:0 0 6px; }
+    input, textarea { width:100%; background:#090a0b; border:1px solid var(--border); border-radius:8px; color:var(--text); padding:10px 12px; font:inherit; }
+    textarea { min-height:92px; resize:vertical; }
+    .btn-row { display:flex; gap:8px; flex-wrap:wrap; margin:12px 0; }
+    button.btn { background:#f4f4f5; color:#09090b; border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer; }
+    button.ghost { background:transparent; color:var(--text); border:1px solid var(--border); padding:8px 12px; border-radius:8px; font-family:var(--mono); font-size:0.76rem; cursor:pointer; }
+    .console { background:#090a0b; border:1px solid var(--border); border-radius:10px; padding:14px; font-family:var(--mono); font-size:0.8rem; overflow:auto; max-height:420px; }
+    .ok { color:var(--ok); font-weight:600; }
+    .err { color:var(--err); font-weight:600; }
+    .warn { color:var(--warn); font-weight:600; }
+    .row { display:flex; justify-content:space-between; gap:10px; border-bottom:1px solid rgba(255,255,255,0.06); padding:7px 0; }
+    label.chk { display:flex; align-items:center; gap:8px; margin:10px 0; color:var(--text); cursor:pointer; }
+    label.chk input { width:auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div style="font-family:var(--mono);font-size:0.75rem;color:var(--muted);">FASTAPI · SQLITE WAL SEMANTIC CACHE · CIRCUIT BREAKER · FASTMCP</div>
+    <h1>LLM Semantic Cache &amp; Failover Gateway</h1>
+    <p class="sub">Test L2-normalized char-trigram SQLite semantic caching, Luhn PII redaction, Groq-to-Gemini circuit-breaker failover, and live unauthenticated OpenAlex research grounding.</p>
+
+    <div class="tabs">
+      <button type="button" class="tab active" data-t="complete">01 · Semantic Cache &amp; Failover</button>
+      <button type="button" class="tab" data-t="research">02 · Live OpenAlex Works</button>
+      <button type="button" class="tab" data-t="telemetry">03 · Cache &amp; Circuit Telemetry</button>
+    </div>
+
+    <section class="panel active" data-p="complete">
+      <div>
+        <label for="gwPrompt">Prompt (paraphrase to test semantic cache hit at &ge; 0.86 cosine)</label>
+        <textarea id="gwPrompt">Explain how Reciprocal Rank Fusion merges lexical BM25 and dense vector scores in 2 crisp sentences.</textarea>
+        <label class="chk"><input type="checkbox" id="gwSimDown"> Simulate primary provider outage (trip Groq circuit &rarr; Gemini failover)</label>
+        <div class="btn-row">
+          <button type="button" class="btn" id="gwRun">Execute Gateway Request</button>
+          <button type="button" class="ghost" id="gwParaphrase">Try Paraphrase</button>
+          <button type="button" class="ghost" id="gwReset">Reset Cache</button>
+        </div>
+      </div>
+      <div class="console" id="gwOut">Ready. Click Execute Gateway Request.</div>
+    </section>
+
+    <section class="panel" data-p="research">
+      <div>
+        <label for="oaTopic">Live peer-reviewed topic via api.openalex.org</label>
+        <input id="oaTopic" type="text" value="Reciprocal Rank Fusion information retrieval">
+        <div class="btn-row">
+          <button type="button" class="btn" id="oaRun">Query OpenAlex API</button>
+        </div>
+      </div>
+      <div class="console" id="oaOut">Ready. Queries live free OpenAlex metadata + DOI abstracts.</div>
+    </section>
+
+    <section class="panel" data-p="telemetry">
+      <div>
+        <p style="margin-top:0;color:var(--muted);">Inspect live SQLite WAL hit/miss ratio, estimated saved inference spend, and circuit-breaker state (`CLOSED`, `OPEN`, `HALF_OPEN`).</p>
+        <button type="button" class="btn" id="telRun">Refresh Live Telemetry</button>
+      </div>
+      <div class="console" id="telOut">Ready.</div>
+    </section>
+  </div>
+
+  <script>
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
+      document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.getAttribute('data-p') === b.getAttribute('data-t')));
+    }));
+    document.getElementById('gwParaphrase').addEventListener('click', () => {
+      document.getElementById('gwPrompt').value = 'Explain how Reciprocal Rank Fusion combines BM25 lexical and vector similarity scores concisely.';
+    });
+    document.getElementById('gwRun').addEventListener('click', async () => {
+      const out = document.getElementById('gwOut');
+      out.textContent = 'Running gateway pipeline...';
+      const r = await fetch('/v1/complete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          prompt: document.getElementById('gwPrompt').value,
+          simulate_primary_down: document.getElementById('gwSimDown').checked
+        })
+      });
+      const d = await r.json();
+      const cls = d.status === 'SEMANTIC_CACHE_HIT' ? 'ok' : (d.ok ? 'warn' : 'err');
+      out.innerHTML = `<div class="${cls}">${esc(d.status)} · ${d.latency_ms} ms</div>` +
+        `<div class="row"><span>Provider / Model</span><span>${esc(d.provider_used || 'none')} / ${esc(d.model_used || 'none')}</span></div>` +
+        `<div class="row"><span>Similarity</span><span>${esc(d.similarity_score)}</span></div>` +
+        `<div class="row"><span>Cache Hits / Misses</span><span>${esc(d.cache_stats?.hits)} / ${esc(d.cache_stats?.misses)}</span></div>` +
+        `<pre style="white-space:pre-wrap;margin-top:12px;">${esc(d.response_text || JSON.stringify(d.attempts, null, 2))}</pre>`;
+    });
+    document.getElementById('gwReset').addEventListener('click', async () => {
+      await fetch('/v1/cache/reset', { method: 'POST' });
+      document.getElementById('gwOut').textContent = 'Cache cleared.';
+    });
+    document.getElementById('oaRun').addEventListener('click', async () => {
+      const out = document.getElementById('oaOut');
+      out.textContent = 'Fetching live OpenAlex works...';
+      const r = await fetch('/v1/research', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ topic: document.getElementById('oaTopic').value, limit: 3 })
+      });
+      const d = await r.json();
+      out.innerHTML = (d.works || []).map((w) =>
+        `<div style="margin-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.08);padding-bottom:8px;">` +
+        `<div class="ok">${esc(w.title)} (${esc(w.publication_year)}) · ${esc(w.cited_by_count)} cites</div>` +
+        `<div style="color:var(--muted);">${esc(w.doi || w.id)}</div>` +
+        `<p style="margin:6px 0 0;">${esc(w.abstract_snippet)}</p></div>`
+      ).join('') || 'No results.';
+    });
+    document.getElementById('telRun').addEventListener('click', async () => {
+      const r = await fetch('/v1/cache/stats');
+      const d = await r.json();
+      document.getElementById('telOut').textContent = JSON.stringify(d, null, 2);
+    });
+  </script>
+</body>
+</html>
