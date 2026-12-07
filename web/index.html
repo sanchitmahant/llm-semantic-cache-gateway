@@ -1,198 +1,256 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="paper">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>LLM Semantic Cache, Ollama &amp; Circuit-Breaker Gateway</title>
-  <meta property="og:title" content="LLM Semantic Cache, Ollama &amp; Circuit-Breaker Gateway" />
+  <title>Switchboard AI — Multi-Cloud AI Cost Saver, Privacy Shield &amp; Backup Router</title>
+  <meta name="description" content="Similar to Cloudflare AI Gateway, Helicone, and Portkey: caches repeat customer questions at $0 cost, masks leaked Visa cards &amp; emails, and routes across Google Gemini/ADK, AWS Bedrock, Azure Foundry, Groq &amp; Ollama.">
+  <meta property="og:title" content="Switchboard AI — Multi-Cloud Cost Saver &amp; Failover Router" />
   <meta property="og:image" content="https://sanchitkaushal.com/assets/og/llm-gateway.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2306b6d4'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='monospace' font-size='13' font-weight='700' fill='%230b1120'%3ELG%3C/text%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    :root {
-      --bg: #0b1120;
-      --surface: #0f172a;
-      --card: #131f38;
-      --line: rgba(56, 189, 248, 0.22);
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --cyan: #06b6d4;
-      --cyan-soft: rgba(6, 182, 212, 0.14);
-      --green: #10b981;
-      --warn: #f59e0b;
-      --red: #f43f5e;
+    :root, [data-theme="paper"] {
+      --bg: #F3F5FB; --surface: #FFFFFF; --elevated: #F8FAFC; --subtle: #EEF2F9;
+      --text: #0F172A; --sec: #334155; --muted: #64748B;
+      --border: rgba(15, 23, 42, 0.10); --border-strong: rgba(15, 23, 42, 0.18);
+      --accent: #4F46E5; --accent-soft: #EEF2FF; --accent-text: #3730A3; --accent-border: #C7D2FE;
+      --ok: #047857; --warn: #B45309; --err: #BE123C;
+      --shadow: 0 10px 28px rgba(15, 23, 42, 0.06);
+    }
+    [data-theme="ink"] {
+      --bg: #090D16; --surface: #111726; --elevated: #161E31; --subtle: #1D2840;
+      --text: #F8FAFC; --sec: #CBD5E1; --muted: #94A3B8;
+      --border: rgba(255, 255, 255, 0.10); --border-strong: rgba(255, 255, 255, 0.20);
+      --accent: #6366F1; --accent-soft: rgba(99, 102, 241, 0.18); --accent-text: #A5B4FC; --accent-border: rgba(99, 102, 241, 0.38);
+      --ok: #34D399; --warn: #FBBF24; --err: #FB7185;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
     }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Space Grotesk', system-ui, sans-serif; background: radial-gradient(circle at top right, #162447 0%, var(--bg) 58%); color: var(--text); min-height: 100vh; line-height: 1.5; }
-    .top { border-bottom: 1px solid var(--line); padding: 14px 22px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; max-width: 1200px; margin: 0 auto; }
+    body { margin: 0; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }
     .mono { font-family: 'JetBrains Mono', monospace; }
-    .wrap { max-width: 1200px; margin: 0 auto; padding: 26px 22px 60px; }
-    h1 { font-size: clamp(1.7rem, 3vw, 2.5rem); margin: 0 0 8px; letter-spacing: -0.02em; }
-    p.lead { color: var(--muted); max-width: 72ch; margin: 0 0 22px; }
-    .topology { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 22px; overflow-x: auto; }
-    .nodes { display: grid; grid-template-columns: repeat(4, minmax(150px, 1fr)); gap: 12px; }
-    @media (max-width: 760px) { .nodes { grid-template-columns: repeat(2, 1fr); } }
-    .node { background: var(--card); border: 1px solid rgba(148,163,184,0.2); border-radius: 10px; padding: 12px; transition: border-color 0.2s, box-shadow 0.2s; }
-    .node.active { border-color: var(--green); box-shadow: 0 0 0 2px rgba(16,185,129,0.2); }
-    .node.tripped { border-color: var(--warn); box-shadow: 0 0 0 2px rgba(245,158,11,0.2); }
-    .node .k { font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; color: var(--cyan); }
-    .node .v { font-weight: 700; font-size: 0.92rem; margin-top: 4px; }
-    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-    .tab { background: var(--surface); border: 1px solid var(--line); color: var(--muted); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
-    .tab.active { background: var(--cyan); color: #042029; font-weight: 700; border-color: var(--cyan); }
-    .panel { display: none; grid-template-columns: 1fr 1.15fr; gap: 18px; }
+    .top { background: var(--surface); border-bottom: 1px solid var(--border); padding: 12px 24px; }
+    .top-in { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .hero { background: linear-gradient(135deg, rgba(79, 70, 229, 0.10), rgba(14, 165, 233, 0.07)); border-bottom: 1px solid var(--border); padding: 30px 24px; }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 26px 24px 56px; }
+    .pill { display: inline-flex; align-items: center; padding: 4px 12px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-text); font-size: 0.75rem; font-weight: 800; }
+    .saas-pill { display: inline-flex; padding: 5px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-strong); font-size: 0.78rem; font-weight: 700; color: var(--sec); margin-top: 10px; }
+    h1 { font-size: clamp(1.65rem, 3vw, 2.3rem); margin: 10px 0 8px; letter-spacing: -0.03em; font-weight: 800; }
+    p.lead { color: var(--sec); max-width: 70ch; margin: 0; font-size: 0.98rem; }
+    .nodes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 22px; }
+    @media (max-width: 820px) { .nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { .nodes { grid-template-columns: 1fr; } }
+    .node { background: var(--surface); border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 16px; padding: 14px 16px; box-shadow: var(--shadow); }
+    .node.active { border-top-color: #10B981; }
+    .node.tripped { border-top-color: #F59E0B; }
+    .node .k { font-size: 0.73rem; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+    .node .v { font-weight: 800; font-size: 0.96rem; margin-top: 4px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .tab { background: var(--surface); border: 1px solid var(--border-strong); color: var(--sec); padding: 9px 15px; border-radius: 12px; cursor: pointer; font-family: inherit; font-weight: 700; font-size: 0.84rem; }
+    .tab.active { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+    .panel { display: none; grid-template-columns: 1fr 1.1fr; gap: 20px; align-items: start; }
     .panel.active { display: grid; }
     @media (max-width: 880px) { .panel.active { grid-template-columns: 1fr; } }
-    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
-    label { display: block; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; color: var(--cyan); margin-bottom: 6px; }
-    textarea, input[type="text"] { width: 100%; background: #070c17; border: 1px solid rgba(148,163,184,0.24); border-radius: 8px; color: var(--text); padding: 10px 12px; font-family: inherit; font-size: 0.9rem; }
-    textarea { min-height: 96px; resize: vertical; }
-    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
-    .btn { background: var(--cyan); color: #042029; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; }
-    .ghost { background: transparent; color: var(--text); border: 1px solid var(--line); padding: 8px 12px; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; cursor: pointer; }
-    .lat-bar { height: 8px; background: #070c17; border-radius: 99px; overflow: hidden; margin-top: 4px; }
-    .lat-fill { height: 100%; background: var(--cyan); transition: width 0.3s; }
-    .out { background: #070c17; border: 1px solid rgba(148,163,184,0.22); border-radius: 10px; padding: 14px; font-size: 0.88rem; }
-    pre { margin: 0; font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; white-space: pre-wrap; color: #cbd5e1; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 20px 22px; box-shadow: var(--shadow); min-width: 0; }
+    label.fld { display: block; font-size: 0.8rem; font-weight: 700; color: var(--sec); margin-bottom: 6px; }
+    textarea, input[type="text"], select { width: 100%; background: var(--elevated); border: 1px solid var(--border-strong); border-radius: 11px; color: var(--text); padding: 10px 12px; font-family: inherit; font-size: 0.88rem; }
+    textarea { min-height: 98px; resize: vertical; }
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .btn { background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); padding: 8px 13px; border-radius: 10px; font-family: inherit; font-size: 0.8rem; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+    .btn-primary { background: var(--accent); color: #FFFFFF; border-color: var(--accent); padding: 10px 16px; font-size: 0.85rem; }
+    .out-box { background: var(--elevated); border: 1px solid var(--border); border-radius: 14px; padding: 15px; font-size: 0.89rem; overflow-x: auto; }
+    .trace-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 8px; }
+    pre { margin: 0; font-size: 0.76rem; white-space: pre-wrap; word-break: break-word; }
   </style>
 </head>
 <body>
   <header class="top">
-    <div class="mono" style="color:var(--cyan);font-weight:600;">llm-semantic-cache-gateway · FastAPI + Ollama + Docker + OpenAlex</div>
-    <a class="mono" href="https://github.com/sanchitmahant/llm-semantic-cache-gateway" target="_blank" rel="noopener noreferrer" style="color:var(--text);font-size:0.78rem;text-decoration:none;border:1px solid var(--line);padding:5px 10px;border-radius:6px;">GitHub + Docker Compose &rarr;</a>
+    <div class="top-in">
+      <a href="https://sanchitkaushal.com" style="font-weight:800;color:var(--text);text-decoration:none;">&larr; Sanchit Kaushal Portfolio</a>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <a class="btn" href="https://github.com/sanchitmahant/llm-semantic-cache-gateway" target="_blank" rel="noopener noreferrer">GitHub + Docker &nearr;</a>
+        <button type="button" class="btn" id="themeBtn">Dark mode</button>
+      </div>
+    </div>
   </header>
 
-  <main class="wrap">
-    <h1>Multi-Provider Semantic Cache &amp; Circuit-Breaker Console</h1>
-    <p class="lead">
-      Routes prompts through Luhn PII redaction, SQLite WAL trigram semantic caching, Groq LPU primary, Gemini Flash-Lite failover, optional local Ollama self-hosting, and unauthenticated OpenAlex research grounding.
-    </p>
+  <section class="hero">
+    <div style="max-width:1200px;margin:0 auto;">
+      <span class="pill">Multi-Cloud AI Cost Control &amp; Outage Protection</span>
+      <h1>Switchboard AI &mdash; Cost Saver, Privacy Shield &amp; Cloud Router</h1>
+      <p class="lead">
+        Sits between your product and enterprise AI providers. Remembers answers to repeated customer questions at $0 API cost, masks leaked Visa cards and emails, and translates/fails over across Groq, Google Gemini (ADK), AWS Bedrock, Azure Foundry, and local Ollama.
+      </p>
+      <div class="saas-pill">Similar Commercial SaaS: <strong style="margin-left:5px;">Cloudflare AI Gateway &middot; Helicone &middot; Portkey.ai</strong></div>
+    </div>
+  </section>
 
-    <div class="topology">
-      <div class="nodes">
-        <div class="node" id="ndPii"><div class="k">01 · FIREWALL</div><div class="v">Luhn + Email Redact</div></div>
-        <div class="node" id="ndCache"><div class="k">02 · SQLITE WAL</div><div class="v">Semantic Cache (&ge;0.86)</div></div>
-        <div class="node" id="ndGroq"><div class="k">03 · PRIMARY</div><div class="v">Groq GPT-OSS-20B</div></div>
-        <div class="node" id="ndFail"><div class="k">04 · FAILOVER / LOCAL</div><div class="v">Gemini / Ollama 11434</div></div>
-      </div>
+  <main class="wrap">
+    <div class="nodes">
+      <div class="node" id="ndPii"><div class="k">1. Privacy Shield</div><div class="v">Hides Cards &amp; Emails</div></div>
+      <div class="node" id="ndCache"><div class="k">2. Memory Cache</div><div class="v">$0 Repeat Replies</div></div>
+      <div class="node" id="ndGroq"><div class="k">3. Primary Fast AI</div><div class="v">Groq LPU Realtime</div></div>
+      <div class="node" id="ndFail"><div class="k">4. Multi-Cloud Backup</div><div class="v">Gemini / Bedrock / Ollama</div></div>
     </div>
 
     <div class="tabs">
-      <button type="button" class="tab active" data-t="complete">01 · Gateway Pipeline &amp; Topology</button>
-      <button type="button" class="tab" data-t="research">02 · Live OpenAlex Citations</button>
-      <button type="button" class="tab" data-t="telemetry">03 · Cache &amp; Circuit JSON</button>
+      <button type="button" class="tab active" data-t="complete">1. Cost Cache &amp; Backup Failover</button>
+      <button type="button" class="tab" data-t="ecosystems">2. Enterprise Cloud Translators (Gemini ADK / Bedrock / Azure)</button>
+      <button type="button" class="tab" data-t="research">3. Published Research Finder</button>
     </div>
 
     <section class="panel active" data-p="complete">
       <div class="card">
-        <label for="gwP">Prompt (test paraphrase cache reuse, PII redaction, or failover)</label>
-        <textarea id="gwP">Explain Reciprocal Rank Fusion in 1 plain-English sentence without math symbols.</textarea>
-        <label style="display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--text);font-family:inherit;cursor:pointer;">
-          <input type="checkbox" id="gwDown" style="width:auto;"> Trip primary circuit breaker (force Groq &rarr; Gemini failover)
-        </label>
         <div class="btn-row">
-          <button type="button" class="btn" id="gwRun">Execute Gateway Call</button>
-          <button type="button" class="ghost" id="gwPara">Load Paraphrase</button>
-          <button type="button" class="ghost" id="gwPii">Inject PII Probe</button>
-          <button type="button" class="ghost" id="gwReset">Reset Cache</button>
+          <button type="button" class="btn" id="gwNew">1. New Customer Question</button>
+          <button type="button" class="btn" id="gwPara">2. Same Question ($0 Instant Cache)</button>
+          <button type="button" class="btn" id="gwPii">3. Hide Leaked Visa Card &amp; Email</button>
+          <button type="button" class="btn" id="gwFail">4. Simulate Outage &rarr; Backup Gemini</button>
+          <button type="button" class="btn" id="gwReset">Clear Cache</button>
         </div>
-        <div style="margin-top:14px;">
-          <div class="mono" style="font-size:0.72rem;color:var(--muted);">MEASURED LATENCY (<span id="latVal">--</span>)</div>
-          <div class="lat-bar"><div class="lat-fill" id="latFill" style="width:0%"></div></div>
-        </div>
+        <label class="fld" for="gwP">Customer Question or App Prompt</label>
+        <textarea id="gwP">Write a friendly two-sentence reply explaining our 30-day money-back guarantee for new Pro plan subscribers.</textarea>
+        <label style="display:flex;align-items:center;gap:8px;margin:10px 0 14px;font-size:0.84rem;color:var(--sec);cursor:pointer;">
+          <input type="checkbox" id="gwDown" style="width:auto;"> Simulate primary AI outage (watch automatic switchover to backup Google Gemini)
+        </label>
+        <button type="button" class="btn btn-primary" id="gwRun">Send Through AI Router</button>
       </div>
+      <div class="card">
+        <div style="font-weight:800;margin-bottom:10px;">AI Reply &amp; Savings Breakdown</div>
+        <div class="out-box" id="gwOut">Click <strong>1. New Customer Question</strong> then <strong>2. Same Question ($0 Instant Cache)</strong> to watch speed jump to ~2 ms at $0 cost.</div>
+      </div>
+    </section>
 
-      <div class="card out" id="gwOut">Click Execute Gateway Call to trace live packet flow across topology nodes.</div>
+    <section class="panel" data-p="ecosystems">
+      <div class="card">
+        <label class="fld" for="ecoTarget">Target Enterprise Cloud Ecosystem</label>
+        <select id="ecoTarget" style="margin-bottom:12px;">
+          <option value="google_adk_gemini">Google Cloud — Agent Development Kit (ADK) &amp; Vertex Gemini</option>
+          <option value="aws_bedrock_agentcore">Amazon Web Services — AWS Bedrock Converse &amp; AgentCore</option>
+          <option value="microsoft_agent_foundry">Microsoft Azure — Microsoft Agent Framework &amp; AI Foundry</option>
+          <option value="groq_lpu_edge">Groq Cloud LPU — Low-Latency Primary</option>
+          <option value="ollama_local_private">Self-Hosted Air-Gapped — Local Ollama Docker</option>
+        </select>
+        <label class="fld" for="ecoPrompt">Agent Task + MCP Tool Schema (`verify_invoice_vat`)</label>
+        <input id="ecoPrompt" type="text" value="Verify 20% UK VAT and 30-day refund eligibility on invoice INV-2026-880." style="margin-bottom:12px;">
+        <button type="button" class="btn btn-primary" id="ecoRun">Generate Cloud-Native Agent Envelope</button>
+      </div>
+      <div class="card">
+        <div style="font-weight:800;margin-bottom:10px;">Translated Cloud Request Payload</div>
+        <div class="out-box"><pre class="mono" id="ecoOut">Select a cloud ecosystem and click Generate to inspect the native tool-calling contract.</pre></div>
+      </div>
     </section>
 
     <section class="panel" data-p="research">
       <div class="card">
-        <label for="oaT">Peer-Reviewed Literature Search (api.openalex.org)</label>
-        <input id="oaT" type="text" value="Reciprocal Rank Fusion information retrieval">
-        <div class="btn-row"><button type="button" class="btn" id="oaRun">Query OpenAlex DOIs</button></div>
+        <label class="fld" for="oaT">Search Published Research Studies (Live OpenAlex)</label>
+        <input id="oaT" type="text" value="Automated invoice document extraction machine learning" style="margin-bottom:12px;">
+        <button type="button" class="btn btn-primary" id="oaRun">Find Published Studies</button>
       </div>
-      <div class="card out" id="oaOut">Ready. Queries live OpenAlex works with DOI metadata.</div>
-    </section>
-
-    <section class="panel" data-p="telemetry">
       <div class="card">
-        <p style="margin-top:0;color:var(--muted);">Inspect live SQLite WAL hit rate, cost estimates, and CLOSED / OPEN / HALF_OPEN circuit breakers.</p>
-        <button type="button" class="btn" id="telRun">Refresh Circuit Telemetry</button>
+        <div style="font-weight:800;margin-bottom:10px;">Verified Papers &amp; DOIs</div>
+        <div class="out-box" id="oaOut">Searches 250M+ real academic works via OpenAlex.</div>
       </div>
-      <div class="card out"><pre id="telOut">Click Refresh to inspect JSON state.</pre></div>
     </section>
   </main>
 
   <script>
     const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const cleanText = (s) => String(s || '').replace(/\\[\(\)\[\]]/g, '').trim();
+
+    const themeBtn = document.getElementById('themeBtn');
+    themeBtn.addEventListener('click', () => {
+      const next = document.documentElement.getAttribute('data-theme') === 'ink' ? 'paper' : 'ink';
+      document.documentElement.setAttribute('data-theme', next);
+      themeBtn.textContent = next === 'ink' ? 'Light mode' : 'Dark mode';
+    });
+
     document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
       document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
       document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.getAttribute('data-p') === b.getAttribute('data-t')));
     }));
-    document.getElementById('gwPara').addEventListener('click', () => {
-      document.getElementById('gwP').value = 'Explain Reciprocal Rank Fusion in a single plain-English sentence without math symbols';
-    });
-    document.getElementById('gwPii').addEventListener('click', () => {
-      document.getElementById('gwP').value = 'Summarize RRF for sanchit@example.com or card 4111-1111-1111-1111 in one sentence.';
-    });
-    document.getElementById('gwReset').addEventListener('click', async () => {
-      await fetch('/v1/cache/reset', { method: 'POST' });
-      document.getElementById('gwOut').textContent = 'SQLite WAL cache cleared.';
-    });
 
-    document.getElementById('gwRun').addEventListener('click', async () => {
+    async function runComplete() {
       const out = document.getElementById('gwOut');
-      out.textContent = 'Dispatching packet through gateway...';
+      out.textContent = 'Routing through privacy shield, semantic cache, and live AI...';
       const d = await fetch('/v1/complete', {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ prompt: document.getElementById('gwP').value, simulate_primary_down: document.getElementById('gwDown').checked })
+        body: JSON.stringify({ prompt: document.getElementById('gwP').value, similarity_threshold: 0.72, simulate_primary_down: document.getElementById('gwDown').checked })
       }).then(r => r.json());
 
       ['ndPii','ndCache','ndGroq','ndFail'].forEach((id) => document.getElementById(id).className = 'node');
       document.getElementById('ndPii').classList.add(d.pii_redacted?.length ? 'tripped' : 'active');
       if (d.status === 'SEMANTIC_CACHE_HIT') document.getElementById('ndCache').classList.add('active');
       else if (d.provider_used === 'groq') document.getElementById('ndGroq').classList.add('active');
-      else {
-        document.getElementById('ndGroq').classList.add('tripped');
-        document.getElementById('ndFail').classList.add('active');
-      }
+      else { document.getElementById('ndGroq').classList.add('tripped'); document.getElementById('ndFail').classList.add('active'); }
 
-      document.getElementById('latVal').textContent = `${d.latency_ms} ms (${d.status})`;
-      document.getElementById('latFill').style.width = `${Math.min(100, Math.max(4, Math.round((d.latency_ms / 800) * 100)))}%`;
-
+      const isHit = d.status === 'SEMANTIC_CACHE_HIT';
+      const label = isHit
+        ? 'Instant Cache Hit — $0.00 API Cost'
+        : d.status === 'LIVE_FAILOVER_200'
+          ? 'Primary Outage -> Auto-Switched to Google Gemini'
+          : 'Live AI Reply (Saved to Cache)';
+      const pii = (d.pii_redacted || []).length
+        ? `<div class="trace-card" style="border-left:3.5px solid #D97706;"><strong>Privacy Shield Active:</strong> Hid <strong>${esc(d.pii_redacted.join(', '))}</strong> before calling external AI.</div>`
+        : '';
       out.innerHTML = `
-        <div class="mono" style="color:${d.status === 'SEMANTIC_CACHE_HIT' ? 'var(--green)' : 'var(--cyan)'};font-weight:700;margin-bottom:8px;">
-          ${esc(d.status)} · ${esc(d.provider_used || 'none')} (${esc(d.model_used || 'none')}) · ${d.latency_ms} ms
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:800;color:var(--ok);padding-bottom:8px;border-bottom:1px solid var(--border);">
+          <span>${esc(label)}</span>
+          <span class="mono">${esc((d.provider_used || 'CACHE').toUpperCase())} &middot; ${d.latency_ms} ms</span>
         </div>
-        <div class="mono" style="font-size:0.74rem;color:var(--muted);margin-bottom:10px;">
-          Similarity=${d.similarity_score} · Hits/Misses=${d.cache_stats?.hits}/${d.cache_stats?.misses} · PII Redacted=${JSON.stringify(d.pii_redacted || [])}
-        </div>
-        <p style="margin:0;color:#f8fafc;line-height:1.6;">${esc(d.response_text || JSON.stringify(d.attempts))}</p>
+        ${pii}
+        <div class="trace-card" style="font-size:0.93rem;line-height:1.6;">${esc(cleanText(d.response_text) || 'Service busy; halted safely without fabricating output.')}</div>
+        <div style="margin-top:8px;font-size:0.78rem;color:var(--muted);">Cache Totals: ${d.cache_stats?.hits ?? 0} saved ($0) / ${d.cache_stats?.misses ?? 0} live</div>
       `;
+    }
+
+    document.getElementById('gwNew').addEventListener('click', () => {
+      document.getElementById('gwDown').checked = false;
+      document.getElementById('gwP').value = 'Write a friendly two-sentence reply explaining our 30-day money-back guarantee for new Pro plan subscribers.';
+      runComplete();
     });
+    document.getElementById('gwPara').addEventListener('click', () => {
+      document.getElementById('gwDown').checked = false;
+      document.getElementById('gwP').value = 'Explain our 30-day money-back guarantee for new Pro subscribers in two friendly sentences.';
+      runComplete();
+    });
+    document.getElementById('gwPii').addEventListener('click', () => {
+      document.getElementById('gwDown').checked = false;
+      document.getElementById('gwP').value = 'Customer sarah@company.co.uk accidentally typed Visa card 4111-1111-1111-1111 while asking for a receipt. Write a polite reply.';
+      runComplete();
+    });
+    document.getElementById('gwFail').addEventListener('click', () => {
+      document.getElementById('gwDown').checked = true;
+      document.getElementById('gwP').value = 'Confirm in two short sentences that our backup AI handled this customer request smoothly during a primary outage.';
+      runComplete();
+    });
+    document.getElementById('gwReset').addEventListener('click', async () => {
+      await fetch('/v1/cache/reset', { method: 'POST' });
+      document.getElementById('gwOut').textContent = 'Cache cleared to zero so you can test a fresh call.';
+    });
+    document.getElementById('gwRun').addEventListener('click', runComplete);
+
+    async function runEco() {
+      const d = await fetch('/v1/ecosystems/translate', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ target_ecosystem: document.getElementById('ecoTarget').value, user_prompt: document.getElementById('ecoPrompt').value })
+      }).then(r => r.json());
+      document.getElementById('ecoOut').textContent = JSON.stringify(d, null, 2);
+    }
+    document.getElementById('ecoRun').addEventListener('click', runEco);
+    document.getElementById('ecoTarget').addEventListener('change', runEco);
 
     document.getElementById('oaRun').addEventListener('click', async () => {
       const d = await fetch('/v1/research', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ topic: document.getElementById('oaT').value, limit: 3 }) }).then(r => r.json());
       document.getElementById('oaOut').innerHTML = (d.works || []).map(w => `
-        <div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid rgba(148,163,184,0.16);">
-          <div style="color:var(--cyan);font-weight:700;">${esc(w.title)} (${esc(w.publication_year)})</div>
+        <div class="trace-card">
+          <div style="font-weight:800;">${esc(w.title)} (${esc(w.publication_year)})</div>
           <div class="mono" style="font-size:0.74rem;color:var(--muted);">${esc(w.doi || w.id)}</div>
-          <p style="margin:6px 0 0;font-size:0.86rem;">${esc(w.abstract_snippet)}</p>
+          <p style="margin:6px 0 0;font-size:0.84rem;color:var(--sec);">${esc(w.abstract_snippet || '')}</p>
         </div>
       `).join('');
     });
-
-    async function refreshTelemetry() {
-      const [stats, traces] = await Promise.all([
-        fetch('/v1/cache/stats').then(r => r.json()),
-        fetch('/v1/traces').then(r => r.json())
-      ]);
-      document.getElementById('telOut').textContent = JSON.stringify({ stats: stats.stats, circuits: stats.circuits, recent_traces: (traces.traces || []).slice(0, 5) }, null, 2);
-    }
-    document.getElementById('telRun').addEventListener('click', refreshTelemetry);
-    refreshTelemetry().catch(() => {});
   </script>
 </body>
 </html>
